@@ -1245,7 +1245,7 @@ struct BootHoldList {
 	}
 
 	// A hold into the config mode boots the web configurator
-	void addMode(int32_t mode, uint8_t profile, bool locked, uint64_t pins, int16_t action) {
+	void addMode(InputMode mode, uint8_t profile, bool locked, uint64_t pins, int16_t action) {
 		if (mode == INPUT_MODE_CONFIG)
 			add(HOLD_WEB_CONFIGURATOR, VALUE_NONE, profile, locked, pins, action);
 		else
@@ -1286,7 +1286,7 @@ uint8_t bootHolds(BootHold* holds) {
 	const GamepadOptions& gamepad = storage.getGamepadOptions();
 	for (const GamepadOptionField& field : gamepadOptionFields) {
 		if (isBootButton(field) && ((gamepad.*field.mode) >= 0))
-			list.addMode(gamepad.*field.mode, VALUE_NONE, modeSwitchLocked, 0, field.action);
+			list.addMode(bootModeInputMode(gamepad.*field.mode), VALUE_NONE, modeSwitchLocked, 0, field.action);
 	}
 	return list.n;
 }

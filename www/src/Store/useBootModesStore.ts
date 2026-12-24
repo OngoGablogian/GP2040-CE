@@ -1,12 +1,10 @@
 import { create } from 'zustand';
-import { INPUT_MODE_OPTIONS } from '../Data/InputBootModes';
 import WebApi, { baseUrl } from '../Services/WebApi';
-import { InputMode } from '@proto/enums';
 import { nanoid } from 'nanoid';
 
 type BootModeMapping = {
 	pins: Set<number>;
-	inputMode?: InputMode;
+	inputMode?: number; // a boot mode, see Data/InputBootModes
 	profileIndex?: number;
 };
 
@@ -29,7 +27,7 @@ type Actions = {
 	saveBootModeOptions: (errorMessage: string) => void;
 	addPin: (key: string, gpioPin: number) => void;
 	removePin: (key: string, gpioPinIndex: number) => void;
-	setInputMode: (key: string, inputMode?: InputMode) => void;
+	setInputMode: (key: string, inputMode?: number) => void;
 	setProfileIndex: (key: string, defaultProfileIndex?: number) => void;
 	setEnabled: (value: boolean) => void;
 	setDirty: () => void;
@@ -146,7 +144,7 @@ export const useBootModeStore = create<State & { actions: Actions }>()(
 					fetch(`${baseUrl}/api/getBoardDefinition`).then((res) => res.json()),
 				]);
 
-				const NUM_PINS = boardDefinition.maxPin + 1;
+				const NUM_PINS = boardDefinition.pico.maxPin + 1;
 				try {
 					let { data } = await WebApi.getBootModeOptions();
 					response = data;
@@ -169,7 +167,7 @@ export const useBootModeStore = create<State & { actions: Actions }>()(
 					}
 					inputModes[`inputMode-${nanoid()}`] = {
 						pins: maskToSet(m.pinMask, NUM_PINS),
-						inputMode: m.inputMode as InputMode,
+						inputMode: m.inputMode,
 						profileIndex:
 							m.profileNumber == 0 ? undefined : m.profileNumber - 1,
 					};
@@ -238,7 +236,7 @@ export const useBootModeStore = create<State & { actions: Actions }>()(
 				});
 			},
 
-			setInputMode: (key: string, inputMode?: InputMode) => {
+			setInputMode: (key: string, inputMode?: number) => {
 				set((state) => {
 					let newModes = { ...state.bootModes };
 					newModes[key].inputMode = inputMode;

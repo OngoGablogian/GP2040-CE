@@ -1,4 +1,9 @@
-import { InputMode, InputModeDeviceType } from '@proto/enums';
+import {
+	InputMode,
+	InputModeDeviceType,
+	SwitchProControllerType,
+	Switch2ProIdentity,
+} from '@proto/enums';
 
 export type InputModeGroup = 'primary' | 'sony' | 'nintendo' | 'microsoft' | 'mini';
 
@@ -197,3 +202,124 @@ export const INPUT_MODE_OPTIONS: InputModeOptions[] = [
 		keyboardInterface: true,
 	},
 ];
+
+export const SWITCH_PRO_CONTROLLER_TYPES = [
+	{
+		labelKey: 'pro',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_PRO,
+	},
+	{
+		labelKey: 'snes',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_SNES,
+	},
+	{
+		labelKey: 'super-famicom',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_SUPER_FAMICOM,
+	},
+	{
+		labelKey: 'n64',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_N64,
+	},
+	{
+		labelKey: 'genesis',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_GENESIS,
+	},
+	{
+		labelKey: 'mega-drive',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_MEGA_DRIVE,
+	},
+	{
+		labelKey: 'nes',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_NES,
+	},
+	{
+		labelKey: 'famicom-i',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_FAMICOM_I,
+	},
+	{
+		labelKey: 'famicom-ii',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_FAMICOM_II,
+	},
+	{
+		labelKey: 'joycon-left',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_JOYCON_LEFT,
+	},
+	{
+		labelKey: 'joycon-right',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_JOYCON_RIGHT,
+	},
+	{
+		labelKey: 'joycon-pair',
+		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_JOYCON_PAIR,
+	},
+];
+
+export const SWITCH2_PRO_IDENTITIES = [
+	{ labelKey: 'pro2', value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_PRO },
+	{
+		labelKey: 'gamecube',
+		value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_GAMECUBE,
+	},
+	{
+		labelKey: 'joycon2-left',
+		value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_JOYCON2_LEFT,
+	},
+	{
+		labelKey: 'joycon2-right',
+		value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_JOYCON2_RIGHT,
+	},
+];
+
+// A boot mode is an InputMode in the low byte and, for Switch Pro and Switch 2
+// Pro, the controller type in the next. Keep in sync with headers/inputmodes.h
+export type BootModeOption = Omit<InputModeOptions, 'value'> & {
+	value: number;
+	typeLabelKey?: string; // shown in parentheses after the mode
+};
+
+// Type 0 is the Pro Controller in both modes, which the plain mode covers
+const typedBootModes = (
+	mode: InputMode,
+	labelKey: string,
+	typeLabels: string,
+	types: { labelKey: string; value: number }[],
+): BootModeOption[] =>
+	types
+		.filter(({ value }) => value !== 0)
+		.map((type) => ({
+			labelKey,
+			typeLabelKey: `${typeLabels}.${type.labelKey}`,
+			value: mode | (type.value << 8),
+			group: 'nintendo',
+			required: [],
+			optional: [],
+			authentication: [],
+			deviceTypes: [],
+		}));
+
+export const SWITCH_PRO_BOOT_MODES = typedBootModes(
+	InputMode.INPUT_MODE_SWITCH_PRO,
+	'input-mode-options.nintendo-switch-pro',
+	'switch-pro-controller-type-options',
+	SWITCH_PRO_CONTROLLER_TYPES,
+);
+
+export const SWITCH2_PRO_BOOT_MODES = typedBootModes(
+	InputMode.INPUT_MODE_SWITCH2_PRO,
+	'input-mode-options.nintendo-switch2-pro',
+	'switch2-pro-identity-options',
+	SWITCH2_PRO_IDENTITIES,
+);
+
+export const BOOT_MODE_OPTIONS: BootModeOption[] = INPUT_MODE_OPTIONS.flatMap(
+	(option): BootModeOption[] => {
+		switch (option.value) {
+			case InputMode.INPUT_MODE_SWITCH_PRO:
+				return [option, ...SWITCH_PRO_BOOT_MODES];
+			case InputMode.INPUT_MODE_SWITCH2_PRO:
+				return [option, ...SWITCH2_PRO_BOOT_MODES];
+			default:
+				return [option];
+		}
+	},
+);

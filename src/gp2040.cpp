@@ -4,6 +4,7 @@
 #include "gp2040.h"
 #include "helper.h"
 #include "hostlighting.h"
+#include "inputmodes.h"
 #include "keyboardinterface.h"
 #include "lightingreport.h"
 #include "usbfunctionmanager.h"
@@ -157,6 +158,14 @@ void GP2040::setup() {
 
 	InputMode inputMode = bootAction.inputMode;
 
+	// The Switch Pro and Switch 2 Pro drivers read the controller type while being set up
+	bool switchProTypeChanged = inputMode == INPUT_MODE_SWITCH_PRO &&
+		bootAction.switchProControllerType != gamepadOptions.switchProControllerType;
+	if (switchProTypeChanged) gamepadOptions.switchProControllerType = bootAction.switchProControllerType;
+	bool switch2ProIdentityChanged = inputMode == INPUT_MODE_SWITCH2_PRO &&
+		bootAction.switch2ProIdentity != gamepadOptions.switch2ProIdentity;
+	if (switch2ProIdentityChanged) gamepadOptions.switch2ProIdentity = bootAction.switch2ProIdentity;
+
 	// Setup USB Driver
 	DriverManager::getInstance().setup(inputMode);
 
@@ -166,7 +175,9 @@ void GP2040::setup() {
 
 		// save to match user expectations on choosing mode at boot, and this is
 		// before USB host auth starts so we can force it to ignore the check
-		if (inputModeChanged || profileChanged) Storage::getInstance().save(true);
+		if (inputModeChanged || profileChanged || switchProTypeChanged || switch2ProIdentityChanged) {
+			Storage::getInstance().save(true);
+		}
 	}
 
 	// register system event handlers
@@ -403,7 +414,9 @@ GP2040::BootAction GP2040::getButtonMappedBootAction() {
 	BootAction bootAction = {
 		BootActionType::SET_INPUT_MODE,
 		gamepadOptions.inputMode,
-		gamepadOptions.profileNumber
+		gamepadOptions.profileNumber,
+		gamepadOptions.switchProControllerType,
+		gamepadOptions.switch2ProIdentity
 	};
 
 	switch (System::takeBootMode()) {
@@ -466,7 +479,9 @@ GP2040::BootAction GP2040::getButtonMappedBootAction() {
 
 	if (!modeSwitchLocked) {
 		if (auto search = bootActions.find(gamepad->state.buttons); search != bootActions.end() && search->second >= 0) {
-			bootAction.inputMode = static_cast<InputMode>(search->second);
+			bootAction.inputMode = bootModeInputMode(search->second);
+			bootAction.switchProControllerType = bootModeSwitchProType(search->second);
+			bootAction.switch2ProIdentity = bootModeSwitch2ProIdentity(search->second);
 			return bootAction;
 		}
 	}
@@ -486,7 +501,8 @@ GP2040::BootAction GP2040::getGpioMappedBootAction() {
 	const GamepadOptions& gamepad = Storage::getInstance().getGamepadOptions();
 	const BootModeOptions& bootModeOptions = Storage::getInstance().getBootModeOptions();
 	// Initialized to the current mode and profile
-	BootAction action = { BootActionType::SET_INPUT_MODE, gamepad.inputMode, gamepad.profileNumber };
+	BootAction action = { BootActionType::SET_INPUT_MODE, gamepad.inputMode, gamepad.profileNumber,
+		gamepad.switchProControllerType, gamepad.switch2ProIdentity };
 
 	switch (System::takeBootMode()) {
 		case System::BootMode::GAMEPAD:
@@ -511,6 +527,8 @@ GP2040::BootAction GP2040::getGpioMappedBootAction() {
 					if (m.pinMask <= 0 || gpio != static_cast<Mask_t>(m.pinMask))
 						continue;
 					action.inputMode = static_cast<InputMode>(m.inputMode);
+					action.switchProControllerType = m.switchProControllerType;
+					action.switch2ProIdentity = m.switch2ProIdentity;
 					if (m.profileNumber > 0 && Storage::getInstance().setProfile(m.profileNumber)) {
 						action.profileNumber = m.profileNumber;
 					}
