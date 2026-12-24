@@ -59,6 +59,10 @@ private:
 			BootActionType type = BootActionType::SET_INPUT_MODE;
 			InputMode inputMode = INPUT_MODE_XINPUT;
 			uint32_t profileNumber = 0;
+			// only applied when inputMode is INPUT_MODE_SWITCH_PRO
+			SwitchProControllerType switchProControllerType = SWITCH_PRO_CONTROLLER_TYPE_PRO;
+			// only applied when inputMode is INPUT_MODE_SWITCH2_PRO
+			Switch2ProIdentity switch2ProIdentity = SWITCH2_PRO_IDENTITY_PRO;
 		};
 
 		BootAction getGpioMappedBootAction();

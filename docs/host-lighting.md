@@ -1055,7 +1055,9 @@ bootloader), `webConfigPinMask` (the web configurator), then each
 only when exactly its pins are held. Otherwise the board reads buttons: S1, S2
 and Up (the UF2 bootloader), S2 (the web configurator), then B1, B2, B3, B4,
 L1, L2, R1 and R2, each into the mode `GamepadOptions.inputModeB1` to
-`inputModeR2` gives. S1, S2 and Up match whatever else is held. B1 to R2 match
+`inputModeR2` gives in its low byte (the next byte is the controller type for
+`INPUT_MODE_SWITCH_PRO` and `INPUT_MODE_SWITCH2_PRO`, which the record leaves
+out). S1, S2 and Up match whatever else is held. B1 to R2 match
 only with no other of B1-B4, L1, R1, L2, R2, S1, S2, L3, R3 and A1-A4 held,
 whatever the D-pad holds. The board takes the first hold that matches. The
 buttons are the controls with those actions (page 10). The board applies its

@@ -130,4 +130,36 @@ constexpr const char* inputModeName(InputMode mode) {
 	return (attributes != nullptr) ? attributes->name : "";
 }
 
+// Boot modes, as GamepadOptions::inputModeB1 to inputModeR2 store them and the
+// web configurator sends them: the InputMode in the low byte and, in the next,
+// the SwitchProControllerType for INPUT_MODE_SWITCH_PRO or the
+// Switch2ProIdentity for INPUT_MODE_SWITCH2_PRO. Either mode alone is therefore
+// its Pro Controller. Negative values are disabled and must be checked for
+// first. Keep in sync with www/src/Data/InputBootModes.ts.
+constexpr int32_t makeBootMode(InputMode mode, SwitchProControllerType type, Switch2ProIdentity identity) {
+	switch (mode) {
+		case INPUT_MODE_SWITCH_PRO:  return (int32_t)mode | ((int32_t)type << 8);
+		case INPUT_MODE_SWITCH2_PRO: return (int32_t)mode | ((int32_t)identity << 8);
+		default:                     return (int32_t)mode;
+	}
+}
+
+constexpr InputMode bootModeInputMode(int32_t bootMode) {
+	return (InputMode)(bootMode & 0xFF);
+}
+
+// The Pro Controller for any other mode, or a type this firmware does not define
+constexpr SwitchProControllerType bootModeSwitchProType(int32_t bootMode) {
+	const int32_t type = (bootMode >> 8) & 0xFF;
+	return ((bootModeInputMode(bootMode) == INPUT_MODE_SWITCH_PRO) && (type <= _SwitchProControllerType_MAX))
+		? (SwitchProControllerType)type : SWITCH_PRO_CONTROLLER_TYPE_PRO;
+}
+
+// The Pro Controller for any other mode, or an identity this firmware does not define
+constexpr Switch2ProIdentity bootModeSwitch2ProIdentity(int32_t bootMode) {
+	const int32_t identity = (bootMode >> 8) & 0xFF;
+	return ((bootModeInputMode(bootMode) == INPUT_MODE_SWITCH2_PRO) && (identity <= _Switch2ProIdentity_MAX))
+		? (Switch2ProIdentity)identity : SWITCH2_PRO_IDENTITY_PRO;
+}
+
 #endif

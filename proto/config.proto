@@ -8,6 +8,10 @@ message InputModeMapping {
     optional int64 pinMask = 1;
     optional InputMode inputMode = 2;
     optional uint32 profileNumber = 3;
+    // used when inputMode is INPUT_MODE_SWITCH_PRO
+    optional SwitchProControllerType switchProControllerType = 4;
+    // used when inputMode is INPUT_MODE_SWITCH2_PRO
+    optional Switch2ProIdentity switch2ProIdentity = 5;
 }
 
 message BootModeOptions {
@@ -39,6 +43,9 @@ message GamepadOptions
     optional uint32 profileNumber = 9;
     optional PS4ControllerType ps4ControllerType = 10;
     optional uint32 debounceDelay = 11;
+    // Boot modes: a negative value is disabled. The low byte is the InputMode and
+    // the next byte the SwitchProControllerType for INPUT_MODE_SWITCH_PRO, or the
+    // Switch2ProIdentity for INPUT_MODE_SWITCH2_PRO
     optional int32 inputModeB1 = 12;
     optional int32 inputModeB2 = 13;
     optional int32 inputModeB3 = 14;

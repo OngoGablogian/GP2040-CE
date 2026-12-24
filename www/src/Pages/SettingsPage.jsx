@@ -42,7 +42,13 @@ import {
 } from '@proto/enums';
 
 import './SettingsPage.scss';
-import { INPUT_MODE_OPTIONS as INPUT_MODES } from '../Data/InputBootModes';
+import {
+	INPUT_MODE_OPTIONS as INPUT_MODES,
+	SWITCH_PRO_BOOT_MODES,
+	SWITCH_PRO_CONTROLLER_TYPES,
+	SWITCH2_PRO_BOOT_MODES,
+	SWITCH2_PRO_IDENTITIES,
+} from '../Data/InputBootModes';
 import {
 	useBootModeStore,
 	useBootModeStoreActions,
@@ -185,11 +191,13 @@ const INPUT_BOOT_MODES = [
 		value: 15,
 		group: 'nintendo',
 	},
+	...SWITCH_PRO_BOOT_MODES,
 	{
 		labelKey: 'input-mode-options.nintendo-switch2-pro',
 		value: 19,
 		group: 'nintendo',
 	},
+	...SWITCH2_PRO_BOOT_MODES,
 	{ labelKey: 'input-mode-options.keyboard', value: 3, group: 'primary' },
 	{ labelKey: 'input-mode-options.generic', value: 14, group: 'primary' },
 	{ labelKey: 'input-mode-options.mdmini', value: 6, group: 'mini' },
@@ -230,57 +238,6 @@ const SOCD_MODES = [
 const PS4_MODES = [
 	{ labelKey: 'ps4-mode-options.controller', value: 0 },
 	{ labelKey: 'ps4-mode-options.arcadestick', value: 7 },
-];
-
-const SWITCH_PRO_CONTROLLER_TYPES = [
-	{
-		labelKey: 'pro',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_PRO,
-	},
-	{
-		labelKey: 'snes',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_SNES,
-	},
-	{
-		labelKey: 'super-famicom',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_SUPER_FAMICOM,
-	},
-	{
-		labelKey: 'n64',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_N64,
-	},
-	{
-		labelKey: 'genesis',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_GENESIS,
-	},
-	{
-		labelKey: 'mega-drive',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_MEGA_DRIVE,
-	},
-	{
-		labelKey: 'nes',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_NES,
-	},
-	{
-		labelKey: 'famicom-i',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_FAMICOM_I,
-	},
-	{
-		labelKey: 'famicom-ii',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_FAMICOM_II,
-	},
-	{
-		labelKey: 'joycon-left',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_JOYCON_LEFT,
-	},
-	{
-		labelKey: 'joycon-right',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_JOYCON_RIGHT,
-	},
-	{
-		labelKey: 'joycon-pair',
-		value: SwitchProControllerType.SWITCH_PRO_CONTROLLER_TYPE_JOYCON_PAIR,
-	},
 ];
 
 const SWITCH_PRO_COLOR_PARTS = [
@@ -556,22 +513,6 @@ const KEYBOARD_INTERFACE_XINPUT_MODES = [
 	{
 		labelKey: 'keyboard-interface-xinput-mode-options.auto',
 		value: KeyboardInterfaceXInputMode.KEYBOARD_INTERFACE_XINPUT_MODE_AUTO,
-	},
-];
-
-const SWITCH2_PRO_IDENTITIES = [
-	{ labelKey: 'pro2', value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_PRO },
-	{
-		labelKey: 'gamecube',
-		value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_GAMECUBE,
-	},
-	{
-		labelKey: 'joycon2-left',
-		value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_JOYCON2_LEFT,
-	},
-	{
-		labelKey: 'joycon2-right',
-		value: Switch2ProIdentity.SWITCH2_PRO_IDENTITY_JOYCON2_RIGHT,
 	},
 ];
 
@@ -2798,8 +2739,14 @@ export default function SettingsPage() {
 	};
 
 	const translateArray = (array) => {
-		return array.map(({ labelKey, ...values }) => {
-			return { label: t(`SettingsPage:${labelKey}`), ...values };
+		return array.map(({ labelKey, typeLabelKey, ...values }) => {
+			const label = t(`SettingsPage:${labelKey}`);
+			return {
+				label: typeLabelKey
+					? `${label} (${t(`SettingsPage:${typeLabelKey}`)})`
+					: label,
+				...values,
+			};
 		});
 	};
 

@@ -4,6 +4,7 @@
 #include "addons/analog.h"
 #include "helper.h"
 
+#include "inputmodes.h"
 #include "drivermanager.h"
 #include "storagemanager.h"
 #include "eventmanager.h"
@@ -1885,7 +1886,8 @@ std::string getBootModeOptions() {
     }
 	for (int i = 0; i < bootModeOptions.inputModeMappings_count; i++) {
 		writeDoc(doc, "inputModeMappings", i, "pinMask", mappings[i].pinMask);
-		writeDoc(doc, "inputModeMappings", i, "inputMode", mappings[i].inputMode);
+		writeDoc(doc, "inputModeMappings", i, "inputMode",
+			makeBootMode(mappings[i].inputMode, mappings[i].switchProControllerType, mappings[i].switch2ProIdentity));
 		writeDoc(doc, "inputModeMappings", i, "profileNumber", mappings[i].profileNumber);
 	}
 
@@ -1909,7 +1911,10 @@ std::string setBootModeOptions() {
     size_t i = 0;
     for (JsonObject mapping : mappings) {
 		bootModeOptions.inputModeMappings[i].pinMask = mapping["pinMask"] | int64_t{-1};
-		bootModeOptions.inputModeMappings[i].inputMode = mapping["inputMode"].as<InputMode>();
+		const int32_t bootMode = mapping["inputMode"].as<int32_t>();
+		bootModeOptions.inputModeMappings[i].inputMode = bootModeInputMode(bootMode);
+		bootModeOptions.inputModeMappings[i].switchProControllerType = bootModeSwitchProType(bootMode);
+		bootModeOptions.inputModeMappings[i].switch2ProIdentity = bootModeSwitch2ProIdentity(bootMode);
 		bootModeOptions.inputModeMappings[i].profileNumber = mapping["profileNumber"].as<uint32_t>();
 		if (++i >= MAX_MAPPED_INPUT_MODES) {
 			break;

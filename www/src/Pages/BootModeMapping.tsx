@@ -8,7 +8,7 @@ import {
 	useBootModeStoreActions,
 } from '../Store/useBootModesStore';
 import useBoardDefinition from '../Store/useBoardDefinitionStore';
-import { INPUT_MODE_OPTIONS, InputModeOptions } from '../Data/InputBootModes';
+import { BOOT_MODE_OPTIONS, BootModeOption } from '../Data/InputBootModes';
 import { AppContext } from '../Contexts/AppContext';
 import CustomSelect from '../Components/CustomSelect';
 import { Trans, useTranslation } from 'react-i18next';
@@ -37,23 +37,23 @@ const MAX_INPUT_MODES = 8;
 const GROUPED_OPTIONS = [
 	{
 		label: 'Primary',
-		options: INPUT_MODE_OPTIONS.filter(({ group }) => group === 'primary'),
+		options: BOOT_MODE_OPTIONS.filter(({ group }) => group === 'primary'),
 	},
 	{
 		label: 'Sony',
-		options: INPUT_MODE_OPTIONS.filter(({ group }) => group === 'sony'),
+		options: BOOT_MODE_OPTIONS.filter(({ group }) => group === 'sony'),
 	},
 	{
 		label: 'Nintendo',
-		options: INPUT_MODE_OPTIONS.filter(({ group }) => group === 'nintendo'),
+		options: BOOT_MODE_OPTIONS.filter(({ group }) => group === 'nintendo'),
 	},
 	{
 		label: 'Microsoft',
-		options: INPUT_MODE_OPTIONS.filter(({ group }) => group === 'microsoft'),
+		options: BOOT_MODE_OPTIONS.filter(({ group }) => group === 'microsoft'),
 	},
 	{
 		label: 'Mini',
-		options: INPUT_MODE_OPTIONS.filter(({ group }) => group === 'mini'),
+		options: BOOT_MODE_OPTIONS.filter(({ group }) => group === 'mini'),
 	},
 ];
 
@@ -69,21 +69,24 @@ function BootModeSelect({ mappingKey }: { mappingKey: string }) {
 	const { getAvailablePeripherals } = useContext(AppContext);
 	const { t } = useTranslation('');
 
-	const value = INPUT_MODE_OPTIONS.find(({ value }) => value === inputMode);
+	const value = BOOT_MODE_OPTIONS.find(({ value }) => value === inputMode);
 	const usbAvailable: boolean = getAvailablePeripherals('usb');
 
-	const isOptionDisabled = (option: InputModeOptions) => {
+	const isOptionDisabled = (option: BootModeOption) => {
 		return option.required.includes('usb') && !usbAvailable;
 	};
 
-	const getOptionLabel = (option: InputModeOptions) => {
+	const getOptionLabel = (option: BootModeOption) => {
 		return (
 			t(`SettingsPage:${option.labelKey}`) +
+			(option.typeLabelKey
+				? ` (${t(`SettingsPage:${option.typeLabelKey}`)})`
+				: '') +
 			(isOptionDisabled(option) ? ' (USB peripheral not enabled)' : '')
 		);
 	};
 
-	const onChange = (option: SingleValue<InputModeOptions>) => {
+	const onChange = (option: SingleValue<BootModeOption>) => {
 		clearErrors();
 		setInputMode(mappingKey, option?.value);
 		setDirty();
@@ -102,6 +105,10 @@ function BootModeSelect({ mappingKey }: { mappingKey: string }) {
 			onChange={onChange}
 			value={value}
 			isInvalid={isInvalid}
+			// Wrap the longer Switch Pro labels, which differ only at the end
+			styles={{
+				singleValue: (base) => ({ ...base, whiteSpace: 'normal' }),
+			}}
 		/>
 	);
 }
