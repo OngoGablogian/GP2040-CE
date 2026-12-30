@@ -1,0 +1,378 @@
+name: Sync upstream & build GP2040-CE
+
+# Every hour: rebases this fork's main branch onto the newest upstream
+# OpenStickCommunity/GP2040-CE commit. If that changed the source, or the fork itself was
+# changed, it builds the firmware and puts it in a single rolling pre-release
+# (tag: sw2-boot-modes), replacing the previous build's files with
+#   GP2040-CE_sw2-boot-modes_<upstream commit date>_<upstream commit>_<board>.uf2
+#
+# Only the newest upstream commit is built. The release notes hold the ID of the source tree
+# that was built last, so nothing is rebuilt until the source really changes. A build that
+# failed isn't retried every hour either: use "Re-run failed jobs", or run this workflow by
+# hand with "force".
+#
+# Pushing the rebased branch needs a token that is allowed to update workflow files
+# (the default GITHUB_TOKEN is not, because the rebased commits include this file).
+# Add a repository secret named SYNC_TOKEN with either:
+#   - a classic PAT with the "repo" and "workflow" scopes, or
+#   - a fine-grained PAT for this repo with Contents: read/write and Workflows: read/write.
+#
+# Upstream's own "CMake" workflow also builds every board on each push to main. Disable it in
+# this fork (Actions > CMake > ... > Disable workflow), or everything is built twice.
+
+on:
+  schedule:
+    - cron: '23 * * * *'        # hourly, at :23
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even if this source was already built'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-and-build
+  cancel-in-progress: false
+
+env:
+  # Boards to build: "all", or folder names from configs/ separated by spaces,
+  # e.g. "Pico Pico2 RP2040AdvancedBreakoutBoard"
+  BOARDS: all
+  UPSTREAM_REPO: OpenStickCommunity/GP2040-CE
+  UPSTREAM_BRANCH: main
+  BRANCH: main
+  RELEASE_TAG: sw2-boot-modes
+  RELEASE_TITLE: GP2040-CE Switch Boot Modes
+  ASSET_PREFIX: GP2040-CE_sw2-boot-modes_
+  # gh prefers a remote named "upstream" when picking a repo; always target this fork
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  sync:
+    name: Rebase onto upstream
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      boards: ${{ steps.plan.outputs.boards }}
+      sha: ${{ steps.rebase.outputs.sha }}
+      tree: ${{ steps.rebase.outputs.tree }}
+      upstream_sha: ${{ steps.rebase.outputs.upstream_sha }}
+      version: ${{ steps.rebase.outputs.version }}
+      changes: ${{ steps.rebase.outputs.changes }}
+      pico_sdk: ${{ steps.tools.outputs.pico_sdk }}
+      gcc: ${{ steps.tools.outputs.gcc }}
+      cmake: ${{ steps.tools.outputs.cmake }}
+      node: ${{ steps.tools.outputs.node }}
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Rebase onto upstream
+        id: rebase
+        env:
+          HAS_TOKEN: ${{ secrets.SYNC_TOKEN != '' }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+
+          fork_head=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" HEAD; then
+            echo "Branch is already on the newest upstream commit."
+          else
+            if [ "$HAS_TOKEN" != "true" ]; then
+              echo "::error::Upstream has new commits, but the rebased branch can't be pushed without the SYNC_TOKEN secret (see the comment at the top of this workflow)."
+              exit 1
+            fi
+            if ! git rebase "upstream/$UPSTREAM_BRANCH"; then
+              git diff --name-only --diff-filter=U
+              git rebase --abort
+              echo "::error::Rebasing this fork onto the newest upstream commit failed with conflicts. Rebase manually, then push."
+              exit 1
+            fi
+            # refuse to overwrite anything pushed since the checkout
+            git push --force-with-lease="$BRANCH:$fork_head" origin "HEAD:$BRANCH"
+          fi
+
+          upstream_sha=$(git rev-parse "upstream/$UPSTREAM_BRANCH")
+          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d "$upstream_sha")
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            # identifies the source itself: unlike the commit, it's the same after a rebase
+            # that changes nothing
+            echo "tree=$(git rev-parse 'HEAD^{tree}')"
+            echo "upstream_sha=$upstream_sha"
+            echo "version=${date}_${upstream_sha:0:7}"
+            echo "changes<<END_OF_CHANGES"
+            # escape < > & so they aren't treated as HTML tags and hidden
+            git log --format='- %s' "$upstream_sha..HEAD" \
+              | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+            echo "END_OF_CHANGES"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Decide what to build
+        id: plan
+        env:
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+          TREE: ${{ steps.rebase.outputs.tree }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release view "$RELEASE_TAG" --json body -q .body 2> /dev/null \
+                 | sed -nE 's/.*source-tree: ([0-9a-f]{40}).*/\1/p' || true)
+          if [ "$last" = "$TREE" ] && [ "$FORCE" != "true" ]; then
+            echo "This source was already built, nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$BOARDS" = "all" ]; then
+            boards=$(for d in configs/*/; do basename "$d"; done)
+          else
+            boards=$(tr -s ' ' '\n' <<< "$BOARDS")
+            # CMake doesn't stop on a board that doesn't exist, so check here
+            for b in $boards; do
+              if [ ! -d "configs/$b" ]; then
+                echo "::error::There is no board named $b in configs/."
+                exit 1
+              fi
+            done
+          fi
+          echo "Boards to build:"
+          echo "$boards"
+          {
+            echo "boards=$(jq -Rnc '[inputs | select(length > 0)]' <<< "$boards")"
+            echo "build=true"
+          } >> "$GITHUB_OUTPUT"
+
+      # Use the same versions as upstream's workflows, so this keeps working when they change
+      - name: Read tool versions from upstream's workflows
+        id: tools
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          read_version() { # name, file, expression
+            value=$(yq -r "$3" ".github/workflows/$2" | head -n 1)
+            if [ -z "$value" ] || [ "$value" = "null" ]; then
+              echo "::error::Could not find the $1 version in upstream's $2. Upstream probably changed that workflow, so this step needs updating."
+              exit 1
+            fi
+            echo "$1=$value" | tee -a "$GITHUB_OUTPUT"
+          }
+          read_version pico_sdk cmake.yml   '.jobs.build.steps[] | select(.with.repository == "raspberrypi/pico-sdk") | .with.ref'
+          read_version gcc      cmake.yml   '.jobs.build.steps[] | select(.with.release != null) | .with.release'
+          read_version cmake    cmake.yml   '.jobs.build.steps[] | select(.with."cmake-version" != null) | .with."cmake-version"'
+          read_version node     node.js.yml '.jobs.build.steps[] | select(.with."node-version" != null) | .with."node-version"'
+
+  # The web configurator is the same for every board, so it's built only once
+  web:
+    name: Web configurator
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+
+      - name: Use Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ needs.sync.outputs.node }}
+          cache: npm
+          cache-dependency-path: www/package-lock.json
+
+      - name: Build
+        working-directory: www
+        run: |
+          npm ci
+          CI=false npm run build
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: fsData
+          path: lib/httpd/fsdata.c
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: ${{ matrix.board }}
+    needs: [sync, web]
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.sync.outputs.boards) }}
+    env:
+      # set for the whole job: if CMake runs again during the build without it, it silently
+      # builds the Pico config instead
+      GP2040_BOARDCONFIG: ${{ matrix.board }}
+      SKIP_WEBBUILD: 'TRUE'
+      PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          fetch-depth: 0
+
+      # The build takes its version from the nearest tag. A fork doesn't get upstream's new
+      # version tags by itself, and this workflow's release tag isn't a version number, which
+      # makes CMake fail.
+      - name: Prepare version tags
+        run: |
+          git tag -d "$RELEASE_TAG" 2> /dev/null || true
+          git fetch --force "https://github.com/$UPSTREAM_REPO.git" 'refs/tags/v*:refs/tags/v*'
+          git describe --tags
+
+      - name: Setup CMake
+        uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: ${{ needs.sync.outputs.cmake }}
+
+      - name: Setup Arm GCC
+        uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: ${{ needs.sync.outputs.gcc }}
+
+      - name: Checkout pico-sdk
+        uses: actions/checkout@v6
+        with:
+          repository: raspberrypi/pico-sdk
+          ref: ${{ needs.sync.outputs.pico_sdk }}
+          path: pico-sdk
+
+      - name: Checkout pico-sdk submodules
+        working-directory: pico-sdk
+        run: git submodule update --init
+
+      - name: Download web configurator
+        uses: actions/download-artifact@v7
+        with:
+          name: fsData
+          path: lib/httpd
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.sync.outputs.version }}
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel "$(nproc)"
+          mkdir -p out
+          cp build/GP2040-CE_*_"$GP2040_BOARDCONFIG".uf2 "out/${ASSET_PREFIX}${VERSION}_${GP2040_BOARDCONFIG}.uf2"
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: firmware-${{ matrix.board }}
+          path: out/*.uf2
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Update the pre-release
+    needs: [sync, web, build]
+    # also runs when some boards failed, to publish the others
+    if: ${{ !cancelled() && needs.sync.outputs.build == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+      BOARD_LIST: ${{ needs.sync.outputs.boards }}
+      TREE: ${{ needs.sync.outputs.tree }}
+      UPSTREAM_SHA: ${{ needs.sync.outputs.upstream_sha }}
+      VERSION: ${{ needs.sync.outputs.version }}
+      CHANGES: ${{ needs.sync.outputs.changes }}
+    steps:
+      - name: Download firmware
+        uses: actions/download-artifact@v7
+        with:
+          pattern: firmware-*
+          merge-multiple: true
+          path: out
+
+      - name: Check which boards were built
+        run: |
+          mkdir -p out
+          : > new-assets.txt
+          : > failed.txt
+          for b in $(jq -r '.[]' <<< "$BOARD_LIST"); do
+            file="${ASSET_PREFIX}${VERSION}_${b}.uf2"
+            if [ -f "out/$file" ]; then echo "$file" >> new-assets.txt; else echo "$b" >> failed.txt; fi
+          done
+          echo "Built $(wc -l < new-assets.txt) boards, $(wc -l < failed.txt) failed."
+
+          if [ ! -s new-assets.txt ]; then
+            # Keep the previous build, but remember this source so it isn't retried every hour
+            if gh release view "$RELEASE_TAG" --json body -q .body > old-notes.md 2> /dev/null; then
+              sed -E "s/source-tree: [0-9a-f]{40}/source-tree: $TREE/" old-notes.md > notes.md
+              gh release edit "$RELEASE_TAG" --notes-file notes.md
+            fi
+            echo "::error::Nothing was built for upstream ${UPSTREAM_SHA:0:7}, so the release still has the previous build."
+            exit 1
+          fi
+
+      - name: Create the pre-release if needed
+        run: |
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --target "$UPSTREAM_SHA" --title "$RELEASE_TITLE" \
+              --notes "The first build is being uploaded." --prerelease --latest=false
+          fi
+
+      - name: Upload the new files, then remove the old ones
+        run: |
+          gh release upload "$RELEASE_TAG" out/*.uf2 --clobber
+          gh release view "$RELEASE_TAG" --json assets -q '.assets[].name' > assets.txt
+          { grep -vxF -f new-assets.txt assets.txt || true; } | while read -r old; do
+            gh release delete-asset "$RELEASE_TAG" "$old" --yes < /dev/null
+          done
+
+      - name: Move the release tag to the upstream commit
+        run: |
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$RELEASE_TAG" \
+            -f sha="$UPSTREAM_SHA" -F force=true --jq '"Tag is on " + .object.sha'
+
+      - name: Update the release notes and date
+        run: |
+          {
+            echo "GP2040-CE with every Switch Pro and Switch 2 Pro controller type available as a boot input mode."
+            echo
+            echo "Built from upstream [\`${UPSTREAM_SHA:0:7}\`](https://github.com/$UPSTREAM_REPO/commit/$UPSTREAM_SHA) plus this fork's changes. Only the newest build is kept here."
+            echo
+            echo "To install, download the \`.uf2\` for **your board**, put the controller in BOOTSEL mode and copy the file to the drive that appears. Back up your settings in the web configurator first."
+            if [ -s failed.txt ]; then
+              echo
+              echo "**Not available in this build:** $(paste -sd, failed.txt | sed 's/,/, /g')"
+            fi
+            echo
+            echo "### Fork changes on top of upstream"
+            echo "$CHANGES"
+            echo
+            echo "<!-- source-tree: $TREE -->"
+          } > notes.md
+          gh release edit "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file notes.md --prerelease
+
+          # Re-publish so the release page shows the current date. Editing a release never
+          # changes its "published" date, but publishing a draft does. The release is a draft
+          # for only a moment. (Uses the ID, since drafts can't be looked up by tag.)
+          release_id=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq .id)
+          gh api -X PATCH "repos/$GH_REPO/releases/$release_id" -F draft=true --silent
+          gh api -X PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false -F prerelease=true \
+            -f make_latest=false --jq '"Published at: " + .published_at'
+
+      - name: Report failed boards
+        run: |
+          if [ -s failed.txt ]; then
+            echo "::error::These boards failed to build: $(paste -sd ' ' failed.txt)"
+            exit 1
+          fi
